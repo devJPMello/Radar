@@ -1,0 +1,17 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm bloqueia scripts de instalação por padrão; só liberamos os necessários.
+allowBuilds:
+  '@nestjs/core': false
+  # Já vem com binários pré-compilados.
+  '@parcel/watcher': false
+  '@prisma/engines': true
+  # Telemetria de instalação: desnecessária.
+  '@scarf/scarf': false
+  '@swc/core': true
+  esbuild: true
+  msgpackr-extract: false
+  prisma: true
+  protobufjs: false

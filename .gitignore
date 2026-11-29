@@ -1,0 +1,27 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+
+# Cliente gerado pelo Prisma
+apps/api/src/generated/
+
+# Segredos e ambiente local
+.env
+.env.*
+!.env.example
+
+# Currículos nunca vão para o repositório
+uploads/
+
+# Editor / SO
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.claude/
+
+# Expo
+.expo/
