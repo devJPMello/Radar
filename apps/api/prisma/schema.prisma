@@ -1,0 +1,674 @@
+// Radar: modelo de dados.
+//
+// Parte das garantias vive em SQL, porque o Prisma não a expressa (ver a migração inicial):
+// extensão pgvector, índices HNSW e constraints CHECK.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Vocabulário do domínio ─────────────────────────────
+// Os seis primeiros espelham os schemas Zod de packages/shared.
+
+enum SeniorityLevel {
+  INTERN
+  JUNIOR
+  MID
+  SENIOR
+}
+
+enum WorkModel {
+  REMOTE
+  HYBRID
+  ONSITE
+}
+
+enum ContractType {
+  CLT
+  PJ
+  INTERNSHIP
+}
+
+enum SalaryPeriod {
+  HOUR
+  MONTH
+  YEAR
+}
+
+enum ApplicationStage {
+  SAVED
+  APPLIED
+  INTERVIEW
+  TECHNICAL_TEST
+  OFFER
+  CLOSED
+}
+
+enum AgendaEventKind {
+  MEETING
+  INTERVIEW
+  TECHNICAL_TEST
+  DEADLINE
+  OTHER
+}
+
+enum ClosedReason {
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+  NO_RESPONSE
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum SourceType {
+  GITHUB_ISSUES
+  REMOTIVE
+  MANUAL
+}
+
+enum IngestionStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+/// Estado de qualquer processamento feito por IA.
+enum AiTaskStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum ResumeKind {
+  BASE
+  TAILORED
+}
+
+enum ResumeStatus {
+  DRAFT
+  CONFIRMED
+}
+
+enum TailoringStatus {
+  PENDING
+  READY
+  SAVED
+  FAILED
+}
+
+enum SuggestionDecision {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum ResumeSection {
+  SUMMARY
+  EXPERIENCE
+  PROJECTS
+  SKILLS
+}
+
+enum ExclusionReason {
+  ENGLISH_REQUIRED
+  LEVEL_MISMATCH
+  WORK_MODEL_MISMATCH
+  CONTRACT_MISMATCH
+  SALARY_BELOW_MINIMUM
+}
+
+enum AiOperation {
+  RESUME_EXTRACTION
+  JOB_EXTRACTION
+  EMBEDDING
+  RESUME_ANALYSIS
+  RESUME_TAILORING
+  COVER_LETTER
+}
+
+// ───────────────────────────────── Conta e perfil ─────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  /// Sempre em minúsculas (garantido por CHECK).
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  /// ADMIN é exigido pelo painel de filas, que expõe dados de todos os usuários.
+  role         UserRole @default(USER)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  profile        Profile?
+  refreshTokens  RefreshToken[]
+  resumeUploads  ResumeUpload[]
+  resumeVersions ResumeVersion[]
+  submissions    JobSubmission[]
+  manualPostings JobPosting[]
+  matches        Match[]
+  applications   Application[]
+  resumeAnalyses ResumeAnalysis[]
+  tailorings     ResumeTailoring[]
+  coverLetters   CoverLetter[]
+  aiUsages       AiUsage[]
+  agendaEvents   AgendaEvent[]
+
+  @@map("users")
+}
+
+/// Um token por rotação. Reuso de um token revogado derruba a família inteira.
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  familyId  String    @map("family_id") @db.Uuid
+  /// Apenas o hash é persistido.
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+/// Preferências de busca e o embedding derivado delas e do currículo base.
+model Profile {
+  userId             String                       @id @map("user_id") @db.Uuid
+  stack              String[]                     @default([])
+  levels             SeniorityLevel[]             @default([])
+  workModels         WorkModel[]                  @default([]) @map("work_models")
+  contractTypes      ContractType[]               @default([]) @map("contract_types")
+  acceptsEnglish     Boolean                      @default(false) @map("accepts_english")
+  /// Mínimo mensal em reais.
+  minSalary          Int?                         @map("min_salary")
+  embedding          Unsupported("vector(1536)")?
+  /// Vetores de modelos diferentes não são comparáveis.
+  embeddingModel     String?                      @map("embedding_model")
+  /// Evita gerar o embedding de novo se a entrada não mudou.
+  embeddingInputHash String?                      @map("embedding_input_hash")
+  createdAt          DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// HNSW criado em SQL. Declarado aqui só para o Prisma não tentar removê-lo.
+  @@index([embedding], map: "profiles_embedding_hnsw_idx")
+  @@map("profiles")
+}
+
+// ─────────────────────────────────── Currículos ───────────────────────────────────
+
+/// Upload de PDF. O arquivo não é armazenado, apenas o texto extraído.
+model ResumeUpload {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  userId        String       @map("user_id") @db.Uuid
+  fileName      String       @map("file_name")
+  sizeBytes     Int          @map("size_bytes")
+  sha256        String
+  extractedText String?      @map("extracted_text")
+  status        AiTaskStatus @default(PENDING)
+  /// Código do erro. Nunca contém trechos do currículo.
+  failureReason String?      @map("failure_reason")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resumeVersion ResumeVersion?
+
+  @@unique([id, userId])
+  @@index([userId, createdAt])
+  @@map("resume_uploads")
+}
+
+/// Currículo estruturado. Depois de confirmada, a versão é imutável:
+/// editar cria outra, e assim se sabe exatamente o que foi enviado a cada empresa.
+model ResumeVersion {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  userId      String       @map("user_id") @db.Uuid
+  kind        ResumeKind
+  status      ResumeStatus @default(DRAFT)
+  /// Sequencial por usuário.
+  version     Int
+  /// Validado pelo schema Zod de currículo.
+  content     Json
+  contentHash String       @map("content_hash")
+  /// Versão da qual esta derivou (obrigatória em versões ajustadas).
+  parentId    String?      @map("parent_id") @db.Uuid
+  /// Vaga para a qual o currículo foi ajustado.
+  jobId       String?      @map("job_id") @db.Uuid
+  uploadId    String?      @unique @map("upload_id") @db.Uuid
+  confirmedAt DateTime?    @map("confirmed_at") @db.Timestamptz(3)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent   ResumeVersion?  @relation("ResumeLineage", fields: [parentId, userId], references: [id, userId], onDelete: NoAction)
+  children ResumeVersion[] @relation("ResumeLineage")
+  job      Job?            @relation(fields: [jobId], references: [id], onDelete: NoAction)
+  upload   ResumeUpload?   @relation(fields: [uploadId, userId], references: [id, userId], onDelete: NoAction)
+
+  applications     Application[]
+  analyses         ResumeAnalysis[]
+  tailoringsAsBase ResumeTailoring[] @relation("TailoringBase")
+  tailoringResult  ResumeTailoring?  @relation("TailoringResult")
+  coverLetters     CoverLetter[]
+
+  @@unique([userId, version])
+  @@unique([uploadId, userId])
+  /// Alvo das chaves compostas que impedem referenciar o currículo de outro usuário.
+  @@unique([id, userId])
+  @@index([userId, kind, status])
+  @@index([jobId])
+  @@map("resume_versions")
+}
+
+// ───────────────────────────────── Coleta de vagas ────────────────────────────────
+
+model Source {
+  id            String     @id @default(uuid(7)) @db.Uuid
+  /// Ex.: "github:frontendbr/vagas", "remotive", "manual".
+  key           String     @unique
+  name          String
+  type          SourceType
+  config        Json       @default("{}")
+  enabled       Boolean    @default(true)
+  /// Estado incremental do adapter (data da última coleta, ETag etc.).
+  cursor        Json?
+  lastSuccessAt DateTime?  @map("last_success_at") @db.Timestamptz(3)
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  runs     IngestionRun[]
+  postings JobPosting[]
+
+  @@map("sources")
+}
+
+model IngestionRun {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  sourceId       String          @map("source_id") @db.Uuid
+  status         IngestionStatus @default(RUNNING)
+  fetchedCount   Int             @default(0) @map("fetched_count")
+  createdCount   Int             @default(0) @map("created_count")
+  updatedCount   Int             @default(0) @map("updated_count")
+  duplicateCount Int             @default(0) @map("duplicate_count")
+  errorMessage   String?         @map("error_message")
+  startedAt      DateTime        @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?       @map("finished_at") @db.Timestamptz(3)
+
+  source Source @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId, startedAt(sort: Desc)])
+  @@map("ingestion_runs")
+}
+
+/// A vaga como apareceu em uma fonte. Várias ocorrências podem apontar para a mesma Job.
+model JobPosting {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  sourceId      String    @map("source_id") @db.Uuid
+  /// Nulo até a normalização e a deduplicação.
+  jobId         String?   @map("job_id") @db.Uuid
+  externalId    String    @map("external_id")
+  url           String
+  /// Apenas os campos usados da resposta da fonte.
+  rawPayload    Json      @map("raw_payload")
+  /// Mudou o hash, a vaga volta para o pipeline.
+  contentHash   String    @map("content_hash")
+  /// Resultado da normalização, no formato único.
+  normalized    Json?
+  /// Hash do conteúdo que já passou por todo o pipeline.
+  processedHash String?   @map("processed_hash")
+  /// Preenchido nos cadastros manuais, que são privados.
+  submittedById String?   @map("submitted_by_id") @db.Uuid
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(3)
+  firstSeenAt   DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  closedAt      DateTime? @map("closed_at") @db.Timestamptz(3)
+
+  source      Source @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  job         Job?   @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  submittedBy User?  @relation(fields: [submittedById], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, externalId])
+  @@index([jobId])
+  @@index([url])
+  @@index([submittedById])
+  @@map("job_postings")
+}
+
+/// Vaga canônica: normalizada e sem duplicatas.
+model Job {
+  id                   String                       @id @default(uuid(7)) @db.Uuid
+  title                String
+  normalizedTitle      String                       @map("normalized_title")
+  company              String?
+  normalizedCompany    String?                      @map("normalized_company")
+  description          String
+  url                  String
+  location             String?
+  /// Etiquetas da fonte (nível, regime, tecnologias, salário informado).
+  tags                 String[]                     @default([])
+  contentHash          String                       @map("content_hash")
+  /// Falso para vagas cadastradas manualmente: só quem cadastrou as vê.
+  isPublic             Boolean                      @default(true) @map("is_public")
+  publishedAt          DateTime                     @map("published_at") @db.Timestamptz(3)
+  closedAt             DateTime?                    @map("closed_at") @db.Timestamptz(3)
+  extractionStatus     AiTaskStatus                 @default(PENDING) @map("extraction_status")
+  /// Texto que já falhou não é reenviado à IA.
+  extractionFailedHash String?                      @map("extraction_failed_hash")
+  embedding            Unsupported("vector(1536)")?
+  embeddingModel       String?                      @map("embedding_model")
+  embeddingInputHash   String?                      @map("embedding_input_hash")
+  createdAt            DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  postings       JobPosting[]
+  submissions    JobSubmission[]
+  analysis       JobAnalysis?
+  matches        Match[]
+  applications   Application[]
+  resumeVersions ResumeVersion[]
+  resumeAnalyses ResumeAnalysis[]
+  tailorings     ResumeTailoring[]
+  coverLetters   CoverLetter[]
+
+  @@index([normalizedCompany, normalizedTitle])
+  @@index([normalizedTitle])
+  @@index([publishedAt(sort: Desc)])
+  @@index([extractionStatus])
+  /// HNSW criado em SQL. Declarado aqui só para o Prisma não tentar removê-lo.
+  @@index([embedding], map: "jobs_embedding_hnsw_idx")
+  @@map("jobs")
+}
+
+/// Quem cadastrou manualmente cada vaga.
+model JobSubmission {
+  userId    String   @map("user_id") @db.Uuid
+  jobId     String   @map("job_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([userId, jobId])
+  @@index([jobId])
+  @@map("job_submissions")
+}
+
+/// Resultado da extração por IA. Só é refeito quando o texto da vaga muda.
+model JobAnalysis {
+  jobId                  String          @id @map("job_id") @db.Uuid
+  /// Hash do texto analisado; comparar com Job.contentHash.
+  contentHash            String          @map("content_hash")
+  realLevel              SeniorityLevel? @map("real_level")
+  titleLevel             SeniorityLevel? @map("title_level")
+  minYearsExperience     Int?            @map("min_years_experience")
+  stack                  String[]        @default([])
+  requiredRequirements   String[]        @default([]) @map("required_requirements")
+  niceToHaveRequirements String[]        @default([]) @map("nice_to_have_requirements")
+  contractType           ContractType?   @map("contract_type")
+  workModel              WorkModel?      @map("work_model")
+  salaryMin              Int?            @map("salary_min")
+  salaryMax              Int?            @map("salary_max")
+  /// ISO 4217.
+  salaryCurrency         String?         @map("salary_currency") @db.Char(3)
+  salaryPeriod           SalaryPeriod?   @map("salary_period")
+  requiresEnglish        Boolean?        @map("requires_english")
+  /// Resumo em três linhas.
+  summary                String
+  provider               String
+  model                  String
+  promptVersion          String          @map("prompt_version")
+  createdAt              DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([stack], type: Gin)
+  @@map("job_analyses")
+}
+
+// ────────────────────────────────── Compatibilidade ───────────────────────────────
+
+/// Score de uma vaga para um usuário. Alertas não ficam aqui: dependem só da vaga
+/// (e "vaga antiga" muda com o tempo), então são calculados na leitura.
+model Match {
+  userId           String            @map("user_id") @db.Uuid
+  jobId            String            @map("job_id") @db.Uuid
+  score            Int               @db.SmallInt
+  /// Componentes de 0 a 100. Nulo quando não há dado para calcular.
+  stackScore       Int?              @map("stack_score") @db.SmallInt
+  levelScore       Int?              @map("level_score") @db.SmallInt
+  similarityScore  Int?              @map("similarity_score") @db.SmallInt
+  salaryScore      Int?              @map("salary_score") @db.SmallInt
+  matchedSkills    String[]          @default([]) @map("matched_skills")
+  missingSkills    String[]          @default([]) @map("missing_skills")
+  isEligible       Boolean           @map("is_eligible")
+  exclusionReasons ExclusionReason[] @default([]) @map("exclusion_reasons")
+  /// Hash dos pesos e da versão do algoritmo, para saber o que recalcular.
+  scoringVersion   String            @map("scoring_version")
+  dismissedAt      DateTime?         @map("dismissed_at") @db.Timestamptz(3)
+  computedAt       DateTime          @default(now()) @map("computed_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([userId, jobId])
+  @@index([userId, isEligible, score(sort: Desc)])
+  @@index([jobId])
+  @@map("matches")
+}
+
+// ─────────────────────────────────── Candidaturas ─────────────────────────────────
+
+/// Card do kanban. "Salvar" uma vaga no feed cria um registro em SAVED.
+model Application {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  jobId            String           @map("job_id") @db.Uuid
+  /// Versão do currículo enviada.
+  resumeVersionId  String?          @map("resume_version_id") @db.Uuid
+  stage            ApplicationStage @default(SAVED)
+  /// Ordem dentro da coluna.
+  position         Int
+  notes            String?
+  recruiterName    String?          @map("recruiter_name")
+  recruiterContact String?          @map("recruiter_contact")
+  appliedAt        DateTime?        @map("applied_at") @db.Timestamptz(3)
+  /// Próxima entrevista, entrega de teste etc.
+  nextStepAt       DateTime?        @map("next_step_at") @db.Timestamptz(3)
+  /// Base da sugestão de follow-up após 15 dias parada.
+  stageChangedAt   DateTime         @default(now()) @map("stage_changed_at") @db.Timestamptz(3)
+  /// Último follow-up feito, que reinicia a contagem da sugestão.
+  followedUpAt     DateTime?        @map("followed_up_at") @db.Timestamptz(3)
+  closedReason     ClosedReason?    @map("closed_reason")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job           Job                @relation(fields: [jobId], references: [id], onDelete: NoAction)
+  resumeVersion ResumeVersion?     @relation(fields: [resumeVersionId, userId], references: [id, userId], onDelete: NoAction)
+  events        ApplicationEvent[]
+  agendaEvents  AgendaEvent[]
+
+  @@unique([userId, jobId])
+  @@index([userId, stage, position])
+  @@index([jobId])
+  @@map("applications")
+}
+
+/// Histórico imutável das mudanças de etapa.
+model ApplicationEvent {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  applicationId String            @map("application_id") @db.Uuid
+  /// Nulo no evento de criação.
+  fromStage     ApplicationStage? @map("from_stage")
+  toStage       ApplicationStage  @map("to_stage")
+  occurredAt    DateTime          @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, occurredAt])
+  @@map("application_events")
+}
+
+// ───────────────────────────── Análise e ajuste de currículo ──────────────────────
+
+/// Cache da análise por par (versão do currículo, texto da vaga).
+model ResumeAnalysis {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  jobId           String       @map("job_id") @db.Uuid
+  resumeVersionId String       @map("resume_version_id") @db.Uuid
+  jobContentHash  String       @map("job_content_hash")
+  status          AiTaskStatus @default(PENDING)
+  /// Nota do currículo, independente do score do feed.
+  score           Int?         @db.SmallInt
+  /// Validado por Zod: atendidos com evidência, mal destacados, lacunas, palavras-chave e sugestões.
+  result          Json?
+  failureReason   String?      @map("failure_reason")
+  provider        String?
+  model           String?
+  promptVersion   String       @map("prompt_version")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job           Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  resumeVersion ResumeVersion @relation(fields: [resumeVersionId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([resumeVersionId, jobId, jobContentHash])
+  @@index([userId, jobId])
+  @@map("resume_analyses")
+}
+
+/// Uma rodada de ajuste: a IA propõe, o usuário decide, nasce uma versão TAILORED.
+model ResumeTailoring {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  userId          String          @map("user_id") @db.Uuid
+  jobId           String          @map("job_id") @db.Uuid
+  baseVersionId   String          @map("base_version_id") @db.Uuid
+  resultVersionId String?         @unique @map("result_version_id") @db.Uuid
+  jobContentHash  String          @map("job_content_hash")
+  status          TailoringStatus @default(PENDING)
+  failureReason   String?         @map("failure_reason")
+  provider        String?
+  model           String?
+  promptVersion   String          @map("prompt_version")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job           Job                   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  baseVersion   ResumeVersion         @relation("TailoringBase", fields: [baseVersionId, userId], references: [id, userId], onDelete: Cascade)
+  resultVersion ResumeVersion?        @relation("TailoringResult", fields: [resultVersionId, userId], references: [id, userId], onDelete: NoAction)
+  suggestions   TailoringSuggestion[]
+
+  @@unique([resultVersionId, userId])
+  @@index([userId, jobId])
+  @@map("resume_tailorings")
+}
+
+model TailoringSuggestion {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  tailoringId    String             @map("tailoring_id") @db.Uuid
+  position       Int
+  section        ResumeSection
+  /// Identificador do item alterado dentro do conteúdo do currículo.
+  targetPath     String             @map("target_path")
+  originalValue  Json?              @map("original_value")
+  suggestedValue Json               @map("suggested_value")
+  editedValue    Json?              @map("edited_value")
+  rationale      String?
+  /// Itens que não existem no currículo base, apontados pela verificação de entidades.
+  violations     Json               @default("[]")
+  /// Sugestão bloqueada não pode ser aceita (garantido também por CHECK).
+  isBlocked      Boolean            @default(false) @map("is_blocked")
+  decision       SuggestionDecision @default(PENDING)
+  decidedAt      DateTime?          @map("decided_at") @db.Timestamptz(3)
+
+  tailoring ResumeTailoring @relation(fields: [tailoringId], references: [id], onDelete: Cascade)
+
+  @@unique([tailoringId, position])
+  @@map("tailoring_suggestions")
+}
+
+model CoverLetter {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  jobId           String   @map("job_id") @db.Uuid
+  resumeVersionId String   @map("resume_version_id") @db.Uuid
+  content         String
+  violations      Json     @default("[]")
+  provider        String
+  model           String
+  promptVersion   String   @map("prompt_version")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job           Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  resumeVersion ResumeVersion @relation(fields: [resumeVersionId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@index([userId, jobId])
+  @@map("cover_letters")
+}
+
+// ──────────────────────────────────── Custo de IA ─────────────────────────────────
+
+/// Uma linha por chamada. Nunca guarda prompt nem resposta.
+model AiUsage {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  userId       String?     @map("user_id") @db.Uuid
+  operation    AiOperation
+  provider     String
+  model        String
+  inputTokens  Int         @map("input_tokens")
+  outputTokens Int         @map("output_tokens")
+  succeeded    Boolean
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@map("ai_usage")
+}
+
+/// Compromisso marcado pelo usuário: reunião, entrevista, prazo etc.
+model AgendaEvent {
+  id            String          @id @default(uuid(7)) @db.Uuid
+  userId        String          @map("user_id") @db.Uuid
+  /// Candidatura relacionada, se houver. Removê-la mantém o compromisso.
+  applicationId String?         @map("application_id") @db.Uuid
+  kind          AgendaEventKind
+  title         String
+  /// Data e horários sem fuso: valem no relógio de quem marcou.
+  date          DateTime        @db.Date
+  /// "HH:mm". Nulo quando é o dia todo.
+  startTime     String?         @map("start_time") @db.VarChar(5)
+  endTime       String?         @map("end_time") @db.VarChar(5)
+  location      String?
+  notes         String?
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+
+  @@index([userId, date])
+  @@index([applicationId])
+  @@map("agenda_events")
+}
