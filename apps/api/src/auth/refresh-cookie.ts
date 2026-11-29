@@ -25,7 +25,8 @@ export class RefreshCookie {
       httpOnly: true,
       sameSite,
       secure: sameSite === 'none' || this.config.get('NODE_ENV', { infer: true }) === 'production',
-      path: '/auth',
+      // O caminho que o navegador vê, que ganha um prefixo quando há um proxy.
+      path: `${this.config.get('API_PUBLIC_PATH', { infer: true })}/auth`,
     };
   }
 }

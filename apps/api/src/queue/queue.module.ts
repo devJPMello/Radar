@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import type { DefaultJobOptions } from 'bullmq';
 
 import type { Env } from '../config/env';
+import { QueueConnection } from './queue-connection';
 
 export const QUEUES = {
   resumeExtraction: 'resume-extraction',
@@ -28,13 +29,17 @@ const defaultJobOptions: DefaultJobOptions = {
   removeOnFail: { age: 7 * DAY_IN_SECONDS },
 };
 
+@Module({ providers: [QueueConnection], exports: [QueueConnection] })
+class QueueConnectionModule {}
+
 /** Conexão compartilhada das filas. Os dados dos jobs são apenas identificadores. */
 @Module({
   imports: [
     BullModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService<Env, true>) => ({
-        connection: { url: config.get<string>('REDIS_URL') },
+      imports: [QueueConnectionModule],
+      inject: [QueueConnection, ConfigService],
+      useFactory: (connection: QueueConnection, config: ConfigService<Env, true>) => ({
+        connection: connection.client,
         prefix: config.get('QUEUE_PREFIX', { infer: true }),
         defaultJobOptions,
       }),

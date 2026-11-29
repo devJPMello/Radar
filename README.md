@@ -388,6 +388,78 @@ pnpm test:e2e      # API completa com banco e filas reais; a IA é simulada
 pnpm db:check      # schema e migrações em sincronia
 ```
 
+## Deploy na Render
+
+O arquivo [`render.yaml`](render.yaml) descreve quatro peças: a API (que também processa as filas),
+o app web estático, um Postgres com pgvector e um Redis (Key Value).
+
+```mermaid
+flowchart LR
+  N[Navegador] --> W[App web estático]
+  W -->|/api/*| A[API + filas]
+  A --> P[(Postgres + pgvector)]
+  A --> R[(Key Value)]
+```
+
+O navegador só fala com o endereço do app web, que repassa `/api/*` à API. Dois subdomínios de
+`onrender.com` contam como sites diferentes, e o cookie de sessão não atravessaria de um para o
+outro.
+
+### Passo a passo
+
+1. Envie o repositório ao GitHub. No painel da Render, escolha **New → Blueprint** e selecione-o.
+2. A Render pergunta o `GITHUB_TOKEN`, que é opcional.
+3. Confira os endereços criados. Se forem diferentes de `radar-vagas-web.onrender.com` e
+   `radar-vagas-api.onrender.com`, corrija no `render.yaml` o `WEB_ORIGIN` e o destino do rewrite.
+4. Abra `https://<app-web>/api/health`: a resposta esperada é `{"status":"ok"}`.
+5. Ajuste o `TRUST_PROXY_HOPS`, como abaixo.
+6. Para ter a demonstração, mude `ALLOW_DEMO_SEED` e `VITE_DEMO_LOGIN` para `true` no
+   `render.yaml`. A conta criada tem senha pública, então qualquer visitante pode alterar os dados
+   dela.
+
+As migrações rodam sempre que a API inicia.
+
+### Ajustando o `TRUST_PROXY_HOPS`
+
+O limite de tentativas é por IP, e o IP depende de quantos proxies há na frente da API. Abra
+`https://<app-web>/api/health/client-ip` e compare com o seu IP público:
+
+- se aparecer outro endereço, aumente o valor em 1 e repita;
+- quando aparecer o seu, pare: um número maior que o real permite forjar o endereço.
+
+Confira também que o valor não pode ser forjado. A resposta deve continuar a mesma com um cabeçalho
+inventado:
+
+```bash
+curl -H "X-Forwarded-For: 198.51.100.9" https://<app-web>/api/health/client-ip
+```
+
+A API continua acessível direto pelo endereço dela, por um caminho com menos proxies. Repita o
+`curl` em `https://<api>/health/client-ip`: se ali o endereço inventado aparecer, quem chamar a API
+diretamente consegue escapar do limite por IP.
+
+### Administrador
+
+O plano gratuito não tem terminal. Libere o seu IP no banco (painel do Postgres, _Access Control_),
+copie a _External Database URL_ e rode na sua máquina, depois de criar a conta pelo site:
+
+```powershell
+$env:DATABASE_URL = '<external database url>?sslmode=require'
+pnpm admin:promote voce@exemplo.com
+```
+
+O painel de filas fica em `https://<api>/admin/queues`, e o Swagger em `https://<api>/docs`.
+
+### Limites do plano gratuito
+
+- A API dorme depois de 15 minutos sem acesso e leva cerca de um minuto para acordar. Enquanto
+  dorme, não coleta nem processa vagas.
+- O Postgres expira 30 dias depois de criado.
+- O Key Value não grava em disco: um reinício perde os jobs enfileirados. A coleta é reagendada e a
+  varredura recupera a análise, o embedding e a nota das vagas pendentes. Pedidos sobre o currículo
+  que estavam na fila não são retomados por ela.
+- O Key Value aceita 50 conexões. Por isso as filas dividem uma conexão só.
+
 ## Banco de dados
 
 O schema está em [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma). Regras que o

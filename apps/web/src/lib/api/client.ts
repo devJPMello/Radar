@@ -37,7 +37,8 @@ export function createApiClient(baseUrl: string) {
   let onSessionExpired: (() => void) | undefined;
 
   async function send(path: string, options: RequestOptions, token: string | null) {
-    const url = new URL(`${baseUrl}${path}`);
+    // A base pode ser um endereço completo ou um caminho do próprio site ("/api").
+    const url = new URL(`${baseUrl}${path}`, window.location.origin);
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (value !== undefined && value !== '') url.searchParams.set(key, String(value));
     }

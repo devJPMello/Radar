@@ -1,0 +1,99 @@
+# Blueprint da Render: API (com as filas), app web, Postgres e Redis.
+# Passo a passo em README.md, seção "Deploy na Render".
+#
+# Se a Render der um endereço diferente do nome do serviço, ajuste WEB_ORIGIN e o
+# destino do rewrite "/api/*", que aparecem abaixo por extenso.
+
+databases:
+  - name: radar-vagas-db
+    plan: free
+    region: virginia
+    postgresMajorVersion: '16'
+    # Só a rede privada. Para tarefas administrativas, libere o seu IP no painel.
+    ipAllowList: []
+
+services:
+  - type: keyvalue
+    name: radar-vagas-redis
+    plan: free
+    region: virginia
+    # BullMQ exige noeviction: descartar chaves corromperia as filas.
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+  - type: web
+    name: radar-vagas-api
+    runtime: node
+    plan: free
+    region: virginia
+    # Só publica o que passou no CI.
+    autoDeployTrigger: checksPass
+    buildCommand: >-
+      pnpm install --frozen-lockfile --prod=false &&
+      pnpm build:shared &&
+      pnpm --filter @radar/api run build
+    # O plano gratuito não tem comando de pré-deploy: as migrações rodam aqui.
+    startCommand: >-
+      pnpm db:deploy &&
+      if [ "$ALLOW_DEMO_SEED" = "true" ]; then pnpm --filter @radar/api run db:seed; fi &&
+      cd apps/api &&
+      exec node dist/main.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: radar-vagas-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: radar-vagas-redis
+          property: connectionString
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: WEB_ORIGIN
+        value: https://radar-vagas-web.onrender.com
+      # O navegador chega à API por /api, no endereço do app web.
+      - key: API_PUBLIC_PATH
+        value: /api
+      # Confira depois do primeiro deploy, com GET /health/client-ip.
+      - key: TRUST_PROXY_HOPS
+        value: '1'
+      - key: AI_PROVIDER
+        value: none
+      # Coleta vagas reais. Leia os termos das fontes antes de divulgar o endereço.
+      - key: INGESTION_SCHEDULE_ENABLED
+        value: 'true'
+      # "true" cria os dados e a conta de demonstração, de senha pública.
+      - key: ALLOW_DEMO_SEED
+        value: 'false'
+      # Opcional: a Render pergunta o valor na criação.
+      - key: GITHUB_TOKEN
+        sync: false
+
+  - type: web
+    name: radar-vagas-web
+    runtime: static
+    autoDeployTrigger: checksPass
+    buildCommand: >-
+      pnpm install --frozen-lockfile --prod=false &&
+      pnpm build:shared &&
+      pnpm --filter @radar/web run build
+    staticPublishPath: apps/web/dist
+    envVars:
+      # Entram no pacote durante o build: mudar exige publicar de novo.
+      - key: VITE_API_URL
+        value: /api
+      # Botão "Explorar com a conta de demonstração". Ligue junto com ALLOW_DEMO_SEED.
+      - key: VITE_DEMO_LOGIN
+        value: 'false'
+    routes:
+      # A ordem importa: a primeira regra que casa vence.
+      - type: rewrite
+        source: /api/*
+        destination: https://radar-vagas-api.onrender.com/*
+      - type: rewrite
+        source: /*
+        destination: /index.html

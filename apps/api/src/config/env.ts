@@ -32,6 +32,18 @@ export const envSchema = z
     /** Tentativas por minuto e por IP nas rotas sensíveis. */
     AUTH_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
 
+    /**
+     * Quantos proxies de confiança há na frente da API. O IP de quem pede vem do
+     * `X-Forwarded-For`: com um número menor que o real, visitantes dividem o limite
+     * de tentativas; com um maior, o cabeçalho pode ser forjado.
+     */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+    /** Prefixo (ex.: "/api") quando o navegador alcança a API por um proxy do app web. */
+    API_PUBLIC_PATH: z
+      .string()
+      .regex(/^(\/[\w-]+)*$/, 'Use algo como "/api", sem barra no fim, ou deixe vazio')
+      .default(''),
+
     /** Opcional. Aumenta o limite da API do GitHub de 60 para 5.000 requisições por hora. */
     GITHUB_TOKEN: optionalString,
     /** Desligue para a aplicação não coletar vagas nem varrer o pipeline sozinha. */

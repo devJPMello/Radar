@@ -77,6 +77,15 @@ describe('cliente da API', () => {
     });
   });
 
+  it('aceita a API atrás de um caminho do próprio site', async () => {
+    const fetch = vi.fn().mockResolvedValue(reply(200, {}));
+    vi.stubGlobal('fetch', fetch);
+
+    await createApiClient('/api').request('/feed', { query: { page: 2 } });
+
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(`${window.location.origin}/api/feed?page=2`);
+  });
+
   it('omite parâmetros vazios', async () => {
     const api = fakeApi({ 'GET /feed': {} });
 

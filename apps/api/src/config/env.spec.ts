@@ -13,8 +13,19 @@ describe('validateEnv', () => {
       PORT: 3333,
       AI_PROVIDER: 'none',
       COOKIE_SAME_SITE: 'strict',
+      TRUST_PROXY_HOPS: 0,
+      API_PUBLIC_PATH: '',
     });
     expect(validateEnv({ ...valid, PORT: '4000' }).PORT).toBe(4000);
+  });
+
+  it('valida o prefixo público da API', () => {
+    for (const path of ['', '/api', '/radar/api']) {
+      expect(validateEnv({ ...valid, API_PUBLIC_PATH: path }).API_PUBLIC_PATH).toBe(path);
+    }
+    for (const path of ['api', '/api/', '/', 'https://api.test', '/api;Secure']) {
+      expect(() => validateEnv({ ...valid, API_PUBLIC_PATH: path })).toThrow('API_PUBLIC_PATH');
+    }
   });
 
   it.each(['DATABASE_URL', 'REDIS_URL', 'JWT_ACCESS_SECRET'])('exige %s', (key) => {

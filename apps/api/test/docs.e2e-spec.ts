@@ -27,6 +27,7 @@ describe('documentação', () => {
       'GET /auth/me',
       'GET /feed',
       'GET /health',
+      'GET /health/client-ip',
       'GET /insights',
       'GET /jobs',
       'GET /jobs/manual/{id}',
