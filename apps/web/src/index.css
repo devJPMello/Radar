@@ -1,0 +1,166 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+
+/* O tema escuro é ligado pela classe `.dark` no <html>, não só pela preferência do sistema. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Nos componentes, use os nomes (`bg-surface`, `text-muted`): o tema escuro troca sozinho.
+ */
+@theme inline {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-bg: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-muted: var(--muted);
+
+  --color-primary: var(--primary);
+  --color-primary-strong: var(--primary-strong);
+  --color-primary-soft: var(--primary-soft);
+  --color-on-primary: var(--on-primary);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 16px rgb(15 23 42 / 0.04);
+}
+
+:root {
+  color-scheme: light;
+
+  --background: #f4f6fb;
+  --surface: #ffffff;
+  --surface-muted: #eef1f7;
+  --line: #e2e6f0;
+  --line-strong: #c6cddc;
+  --ink: #0f172a;
+  --ink-soft: #334155;
+  --muted: #526077;
+
+  --primary: #4f46e5;
+  --primary-strong: #4338ca;
+  --primary-soft: #eceefe;
+  --on-primary: #ffffff;
+
+  --success: #046c4e;
+  --success-soft: #e3f8ee;
+  --warning: #8a4b08;
+  --warning-soft: #fdf0cf;
+  --danger: #b91c1c;
+  --danger-soft: #fdecec;
+
+  /* Gráficos: cores validadas sobre a superfície dos cartões de cada tema. */
+  --chart-series: #2a78d6;
+  --chart-ramp-1: #86b6ef;
+  --chart-ramp-2: #5598e7;
+  --chart-ramp-3: #2a78d6;
+  --chart-ramp-4: #184f95;
+  --chart-track: #cde2fb;
+  --chart-grid: #e6e8ee;
+  --chart-axis: #c3c8d4;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #0a0e19;
+  --surface: #121828;
+  --surface-muted: #1b2336;
+  --line: #252f46;
+  --line-strong: #394560;
+  --ink: #e9edf7;
+  --ink-soft: #c4ccdd;
+  --muted: #95a1ba;
+
+  --primary: #8b93f8;
+  --primary-strong: #aab1fb;
+  --primary-soft: #232a54;
+  --on-primary: #0a0e22;
+
+  --success: #6ee7b7;
+  --success-soft: #0f3228;
+  --warning: #fbcf55;
+  --warning-soft: #382b0e;
+  --danger: #fca5a5;
+  --danger-soft: #3c1a20;
+
+  --chart-series: #3987e5;
+  --chart-ramp-1: #1f5ea8;
+  --chart-ramp-2: #2f78cf;
+  --chart-ramp-3: #5598e7;
+  --chart-ramp-4: #9cc5f5;
+  --chart-track: #1d3352;
+  --chart-grid: #222b40;
+  --chart-axis: #394560;
+}
+
+@layer base {
+  body {
+    @apply min-h-dvh bg-bg font-sans text-ink antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply tracking-tight;
+  }
+
+  /* Foco sempre visível para quem navega pelo teclado. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-primary;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--primary);
+  }
+}
+
+/* Marcador de carregamento com um brilho que atravessa. */
+@utility skeleton {
+  border-radius: 0.5rem;
+  background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--surface) 70%, transparent),
+      transparent
+    )
+    var(--surface-muted);
+  background-repeat: no-repeat;
+  background-size: 40% 100%;
+  animation: shimmer 1.4s infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: -60% 0;
+  }
+  to {
+    background-position: 160% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Com a gaveta aberta, a página de trás não rola. */
+html:has(dialog:modal) {
+  overflow: hidden;
+}
