@@ -1,0 +1,29 @@
+{
+  "weights": {
+    "stack": 40,
+    "level": 25,
+    "similarity": 25,
+    "salary": 10
+  },
+  "missingComponentScore": 50,
+  "similarity": {
+    "floor": 0.3,
+    "ceiling": 0.8
+  },
+  "level": {
+    "adjacentScore": 40,
+    "exclusionDistance": 2
+  },
+  "salary": {
+    "hoursPerMonth": 168,
+    "ratesToBrl": {
+      "BRL": 1,
+      "USD": 5.5,
+      "EUR": 6.1
+    }
+  },
+  "alerts": {
+    "juniorTitleMinYears": 3,
+    "oldPostingDays": 30
+  }
+}
