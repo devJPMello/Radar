@@ -65,7 +65,7 @@ services:
         value: 'true'
       # "true" cria os dados e a conta de demonstração, de senha pública.
       - key: ALLOW_DEMO_SEED
-        value: 'true'
+        value: 'false'
       # Opcional: a Render pergunta o valor na criação.
       - key: GITHUB_TOKEN
         sync: false
@@ -85,7 +85,7 @@ services:
         value: /api
       # Botão "Explorar com a conta de demonstração". Ligue junto com ALLOW_DEMO_SEED.
       - key: VITE_DEMO_LOGIN
-        value: 'true'
+        value: 'false'
     routes:
       # A ordem importa: a primeira regra que casa vence.
       - type: rewrite
