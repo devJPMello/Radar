@@ -53,7 +53,7 @@ services:
         value: /api
       # Confira depois do primeiro deploy, com GET /health/client-ip.
       - key: TRUST_PROXY_HOPS
-        value: '1'
+        value: '2'
       - key: AI_PROVIDER
         value: none
       # Coleta vagas reais. Leia os termos das fontes antes de divulgar o endereço.
