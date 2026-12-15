@@ -15,6 +15,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:check": "prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code",
     "db:seed": "prisma db seed",
+    "db:remove-demo": "tsx prisma/remove-demo.ts",
     "admin:promote": "tsx scripts/promote-admin.ts",
     "db:studio": "prisma studio"
   },

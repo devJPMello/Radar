@@ -425,7 +425,8 @@ outro.
 6. Ajuste o `TRUST_PROXY_HOPS`, como abaixo.
 7. Para ter a demonstração, mude `ALLOW_DEMO_SEED` e `VITE_DEMO_LOGIN` para `true` no
    `render.yaml`. A conta criada tem senha pública, então qualquer visitante pode alterar os dados
-   dela.
+   dela. Ao voltar o `ALLOW_DEMO_SEED` para `false`, a API apaga essa conta e as vagas fictícias
+   quando inicia.
 
 As migrações rodam sempre que a API inicia.
 

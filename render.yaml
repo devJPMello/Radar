@@ -30,7 +30,8 @@ services:
     # O plano gratuito não tem comando de pré-deploy: as migrações rodam aqui.
     startCommand: >-
       pnpm db:deploy &&
-      if [ "$ALLOW_DEMO_SEED" = "true" ]; then pnpm --filter @radar/api run db:seed; fi &&
+      if [ "$ALLOW_DEMO_SEED" = "true" ]; then pnpm --filter @radar/api run db:seed;
+      else pnpm --filter @radar/api run db:remove-demo; fi &&
       cd apps/api &&
       exec node dist/main.js
     healthCheckPath: /health
