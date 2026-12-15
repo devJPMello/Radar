@@ -412,9 +412,13 @@ outro.
    memória `noeviction`, exigida pelo BullMQ. Se houver TLS, use o endereço `rediss://`: sem ele, a
    senha atravessa a internet sem cifra.
 2. Envie o repositório ao GitHub. No painel da Render, escolha **New → Blueprint** e selecione-o.
-3. Informe o `REDIS_URL` (`redis://default:<senha>@<host>:<porta>`). O `GITHUB_TOKEN` é opcional.
-   A Render só pergunta esses valores na criação do Blueprint: se o serviço da API nascer em uma
-   sincronização posterior, cadastre o `REDIS_URL` na aba _Environment_ dele.
+3. Informe o `REDIS_URL` (`redis://default:<senha>@<host>:<porta>`) e a `GEMINI_API_KEY`. O
+   `GITHUB_TOKEN` é opcional. A Render só pergunta esses valores na criação do Blueprint: se o
+   serviço da API nascer em uma sincronização posterior, cadastre-os na aba _Environment_ dele.
+
+   No plano gratuito do Gemini, o Google pode usar e revisar o conteúdo enviado: não use currículos
+   reais. Para publicar sem IA, mude `AI_PROVIDER` para `none` no `render.yaml`.
+
 4. Confira os endereços criados. Se forem diferentes de `radar-vagas-web.onrender.com` e
    `radar-vagas-api.onrender.com`, corrija no `render.yaml` o `WEB_ORIGIN` e o destino do rewrite.
 5. Abra `https://<app-web>/api/health`: a resposta esperada é `{"status":"ok"}`.

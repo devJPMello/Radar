@@ -55,7 +55,11 @@ services:
       - key: TRUST_PROXY_HOPS
         value: '3'
       - key: AI_PROVIDER
-        value: none
+        value: gemini
+      # Cadastre no painel antes de publicar: sem a chave, a API não inicia.
+      # No plano gratuito do Gemini, o Google pode usar e revisar o conteúdo enviado.
+      - key: GEMINI_API_KEY
+        sync: false
       # Coleta vagas reais. Leia os termos das fontes antes de divulgar o endereço.
       - key: INGESTION_SCHEDULE_ENABLED
         value: 'true'
