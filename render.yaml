@@ -24,6 +24,7 @@ services:
     autoDeployTrigger: checksPass
     buildCommand: >-
       pnpm install --frozen-lockfile --prod=false &&
+      pnpm db:generate &&
       pnpm build:shared &&
       pnpm --filter @radar/api run build
     # O plano gratuito não tem comando de pré-deploy: as migrações rodam aqui.
