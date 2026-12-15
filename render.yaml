@@ -1,5 +1,7 @@
-# Blueprint da Render: API (com as filas), app web, Postgres e Redis.
+# Blueprint da Render: API (com as filas), app web e Postgres.
 # Passo a passo em README.md, seção "Deploy na Render".
+#
+# O Redis fica fora da Render, que permite um único Key Value gratuito por workspace.
 #
 # Se a Render der um endereço diferente do nome do serviço, ajuste WEB_ORIGIN e o
 # destino do rewrite "/api/*", que aparecem abaixo por extenso.
@@ -13,14 +15,6 @@ databases:
     ipAllowList: []
 
 services:
-  - type: keyvalue
-    name: radar-vagas-redis
-    plan: free
-    region: virginia
-    # BullMQ exige noeviction: descartar chaves corromperia as filas.
-    maxmemoryPolicy: noeviction
-    ipAllowList: []
-
   - type: web
     name: radar-vagas-api
     runtime: node
@@ -46,11 +40,9 @@ services:
         fromDatabase:
           name: radar-vagas-db
           property: connectionString
+      # Tem senha: informe só no painel. BullMQ exige a política noeviction.
       - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: radar-vagas-redis
-          property: connectionString
+        sync: false
       - key: JWT_ACCESS_SECRET
         generateValue: true
       - key: WEB_ORIGIN

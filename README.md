@@ -390,15 +390,16 @@ pnpm db:check      # schema e migrações em sincronia
 
 ## Deploy na Render
 
-O arquivo [`render.yaml`](render.yaml) descreve quatro peças: a API (que também processa as filas),
-o app web estático, um Postgres com pgvector e um Redis (Key Value).
+O arquivo [`render.yaml`](render.yaml) descreve três peças na Render: a API (que também processa as
+filas), o app web estático e um Postgres com pgvector. O Redis é externo, por exemplo o plano
+gratuito do Redis Cloud, porque a Render permite um único Key Value gratuito por workspace.
 
 ```mermaid
 flowchart LR
   N[Navegador] --> W[App web estático]
   W -->|/api/*| A[API + filas]
   A --> P[(Postgres + pgvector)]
-  A --> R[(Key Value)]
+  A --> R[(Redis externo)]
 ```
 
 O navegador só fala com o endereço do app web, que repassa `/api/*` à API. Dois subdomínios de
@@ -407,13 +408,18 @@ outro.
 
 ### Passo a passo
 
-1. Envie o repositório ao GitHub. No painel da Render, escolha **New → Blueprint** e selecione-o.
-2. A Render pergunta o `GITHUB_TOKEN`, que é opcional.
-3. Confira os endereços criados. Se forem diferentes de `radar-vagas-web.onrender.com` e
+1. Crie um banco Redis, de preferência em uma região próxima de `virginia`, com a política de
+   memória `noeviction`, exigida pelo BullMQ. Se houver TLS, use o endereço `rediss://`: sem ele, a
+   senha atravessa a internet sem cifra.
+2. Envie o repositório ao GitHub. No painel da Render, escolha **New → Blueprint** e selecione-o.
+3. Informe o `REDIS_URL` (`redis://default:<senha>@<host>:<porta>`). O `GITHUB_TOKEN` é opcional.
+   A Render só pergunta esses valores na criação do Blueprint: se o serviço da API nascer em uma
+   sincronização posterior, cadastre o `REDIS_URL` na aba _Environment_ dele.
+4. Confira os endereços criados. Se forem diferentes de `radar-vagas-web.onrender.com` e
    `radar-vagas-api.onrender.com`, corrija no `render.yaml` o `WEB_ORIGIN` e o destino do rewrite.
-4. Abra `https://<app-web>/api/health`: a resposta esperada é `{"status":"ok"}`.
-5. Ajuste o `TRUST_PROXY_HOPS`, como abaixo.
-6. Para ter a demonstração, mude `ALLOW_DEMO_SEED` e `VITE_DEMO_LOGIN` para `true` no
+5. Abra `https://<app-web>/api/health`: a resposta esperada é `{"status":"ok"}`.
+6. Ajuste o `TRUST_PROXY_HOPS`, como abaixo.
+7. Para ter a demonstração, mude `ALLOW_DEMO_SEED` e `VITE_DEMO_LOGIN` para `true` no
    `render.yaml`. A conta criada tem senha pública, então qualquer visitante pode alterar os dados
    dela.
 
@@ -455,10 +461,10 @@ O painel de filas fica em `https://<api>/admin/queues`, e o Swagger em `https://
 - A API dorme depois de 15 minutos sem acesso e leva cerca de um minuto para acordar. Enquanto
   dorme, não coleta nem processa vagas.
 - O Postgres expira 30 dias depois de criado.
-- O Key Value não grava em disco: um reinício perde os jobs enfileirados. A coleta é reagendada e a
-  varredura recupera a análise, o embedding e a nota das vagas pendentes. Pedidos sobre o currículo
-  que estavam na fila não são retomados por ela.
-- O Key Value aceita 50 conexões. Por isso as filas dividem uma conexão só.
+- O Redis gratuito não tem réplica nem cópia de segurança, e pode apagar bancos parados. Se os
+  dados se perderem, a coleta é reagendada e a varredura recupera a análise, o embedding e a nota
+  das vagas pendentes. Pedidos sobre o currículo que estavam na fila não são retomados por ela.
+- O Redis Cloud gratuito aceita 30 conexões. Por isso as filas dividem uma conexão só.
 
 ## Banco de dados
 
